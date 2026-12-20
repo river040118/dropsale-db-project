@@ -110,6 +110,8 @@ python web.py
 python web.py            # http://127.0.0.1:8000
 ```
 
+웹 서버를 띄운 터미널은 그대로 두고, CLI 명령은 새 터미널에서 실행한다. 새 터미널에서도 가상환경 활성화와 환경변수 설정을 마친 뒤 `src/`로 이동한다.
+
 CLI와 같은 모듈(`hold`, `payment`, `expire` …)을 호출하므로 트랜잭션·제약조건이 똑같이 적용됩니다. 로그인은 브라우저 탭마다 따로 유지되므로, 탭 두 개에 다른 회원으로 로그인해 경쟁 상황을 보여 줄 수 있습니다. `admin`으로 로그인하면 동시 신청 실험(`concurrent_test.py`와 같은 동작), 만료 처리, 통계, 상품·회차 등록 화면이 나타납니다. `DROPHOLD_PAUSE`가 필요한 TEST-05, 06은 CLI로 진행합니다.
 
 ## 3. 테스트 절차
@@ -149,7 +151,7 @@ psql -c "SELECT point_balance FROM member WHERE login_id='garam';"
 ./app pay "$HOLD_ID" --user garam
 ```
 
-두 번째 명령이 대기하는 동안 Ctrl+C를 누릅니다.
+`DROPHOLD_PAUSE=10 ./app pay` 명령을 실행한 뒤 `[디버그] 포인트 차감 완료, 10초 대기 중...`이 표시되면 10초 안에 Ctrl+C를 누른다. 이어지는 `psql` 조회에서 잔액이 차감 전과 같으면 롤백된 것이다. 그다음 `./app pay`를 두 번 실행하면 첫 번째는 결제되고 두 번째는 "이미 결제됨" 오류가 난다.
 
 ### TEST-06 (결제와 만료 처리 경쟁)
 
@@ -169,7 +171,7 @@ DROPHOLD_PAUSE=8 ./app pay "$HOLD_ID" --user mina
 ./app expire --user admin
 ```
 
-마지막 명령은 결제 명령을 실행하고 6초쯤 뒤에 다른 터미널에서 실행합니다.
+마지막 `./app expire` 명령만 터미널 B에서, 결제 명령을 실행하고 6초쯤 뒤에 실행한다. 나머지는 터미널 A에서 실행한다.
 
 (b) 만료 처리가 먼저 잠근 경우
 
@@ -183,7 +185,7 @@ DROPHOLD_PAUSE=5 ./app expire --user admin
 ./app pay "$HOLD_ID" --user mina
 ```
 
-마지막 결제 명령은 만료 처리가 대기하는 동안 다른 터미널에서 실행합니다.
+마지막 `./app pay` 명령만 터미널 B에서, 만료 처리가 대기하는 동안 실행한다. 나머지는 터미널 A에서 실행한다.
 
 만료 처리를 두 터미널에서 동시에 실행하면 두 번째 실행은 "다른 만료 처리가 실행 중입니다" 오류를 냅니다 (advisory lock).
 

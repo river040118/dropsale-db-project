@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 팀명 | 한정판 꿀붕어빵 (1인 팀) |
-| 팀원 (이름/학번) | 조가람 / 2024112233 |
+| 팀원 | 1인 개발자 |
 | 제출일 | 2026-12-20 |
 | 문서 버전 | v2 |
 
@@ -60,28 +60,30 @@ $ ./app pay 1532 --user garam
 
 ### SC-02. 마지막 재고 1개에 여러 명이 동시에 신청한다 (예외: 동시 갱신)
 
-- **사용자**: 회원 20명
-- **상황**: 7번 회차의 판매 가능 수량이 1개 남은 순간 20명이 동시에 신청한다. 같은 시각 garam은 신청 명령을 실수로 두 번 실행했다.
-- **기대 동작**: 1명만 성공하고 나머지는 "매진" 오류를 받는다. garam의 두 번째 신청은 "이미 확보함" 오류로 거부되고, 그 요청이 줄였던 재고도 함께 롤백된다.
+- **사용자**: 회원 20명, 회원 garam
+- **상황**: 시드 데이터의 1번 회차는 총 수량이 1개다. 판매가 열리자마자 20명이 동시에 신청한다. 별도로 2번 회차(총 3개)에서는 garam이 신청 명령을 실수로 두 번 동시에 실행한다.
+- **기대 동작**: 1번 회차에서는 1명만 성공하고 나머지 19명은 "매진" 오류를 받는다. 2번 회차에서는 garam의 신청 중 하나만 성공하고, 다른 하나는 "이미 확보함" 오류로 거부되며 그 요청이 줄였던 재고도 함께 롤백된다.
 
 **진행 흐름**
 
-1. 20개 세션이 거의 동시에 QRY-09(조건부 UPDATE)를 실행한다.
-2. 먼저 도착한 세션이 `drop_event` 7번 행을 잠그고 판매 가능을 1에서 0으로 바꾼다. 나머지는 잠금을 기다린다.
-3. 첫 세션이 확보 기록을 넣고 커밋하면 잠금이 풀린다. 기다리던 세션들은 READ COMMITTED에서 최신 값으로 `available_qty > 0`을 다시 평가하고, 0행이 갱신되어 롤백 후 "매진"을 출력한다.
-4. garam의 두 번째 요청은 QRY-10에서 부분 UNIQUE 인덱스 위반이 나고, 트랜잭션 전체가 롤백되어 QRY-09에서 줄인 재고도 돌아온다.
+1. 20개 세션이 거의 동시에 1번 회차에 대해 QRY-09(조건부 UPDATE)를 실행한다.
+2. 먼저 도착한 세션이 `drop_event` 1번 행을 잠그고 판매 가능을 1에서 0으로 바꾼다. 나머지는 잠금을 기다린다.
+3. 첫 세션이 확보 기록을 넣고 커밋하면 잠금이 풀린다. 기다리던 세션들은 READ COMMITTED에서 최신 값으로 `available_qty > 0`을 다시 평가하고, 0행이 갱신되어 롤백 후 "매진"을 출력한다. 재고가 0이면 확보 기록 INSERT(QRY-10)까지 가지 않으므로 이 경우에는 매진 오류가 먼저 난다.
+4. 2번 회차는 재고가 남아 있으므로 garam의 두 요청이 모두 QRY-09를 통과한다. 늦게 INSERT한 쪽이 QRY-10에서 부분 UNIQUE 인덱스(`ux_hold_one_per_member`) 위반을 만나고, 트랜잭션 전체가 롤백되어 QRY-09에서 줄인 재고도 돌아온다. (TEST-04)
 5. 비교 실험으로 "먼저 조회하고 나중에 차감" 방식(QRY-11, QRY-12)을 실행해, 합계 CHECK가 없으면 초과 판매가 생기고 REPEATABLE READ에서는 직렬화 실패로 막히는 것을 확인한다. (TEST-03)
 
-**실행 예시**
+**실행 예시** (`src/`에서 시드 직후 실행)
 
 ```bash
-$ python tools/concurrent_test.py --drop 7 --clients 20 --mode safe
+$ python tools/concurrent_test.py --drop 1 --clients 20 --mode safe
 요청 20건 / 성공 1건 / 실패 19건 {'SoldOutOrClosed': 19}
-최종 수량: 판매가능 0, 확보중 22, 판매완료 78 (합계 100, 총 수량 100)
+최종 수량: 판매가능 0, 확보중 1, 판매완료 0 (합계 1, 총 수량 1)
+HELD 확보 기록: 1건
 
-$ ./app hold 7 --user garam
-비밀번호:
-오류: 이 회차에서 이미 확보했거나 구매한 상품이 있습니다.
+$ python tools/concurrent_test.py --drop 2 --clients 2 --mode safe --same-member
+요청 2건 / 성공 1건 / 실패 1건 {'AlreadyHolding': 1}
+최종 수량: 판매가능 2, 확보중 1, 판매완료 0 (합계 3, 총 수량 3)
+HELD 확보 기록: 1건
 ```
 
 **결과**: 확보 기록은 1건만 추가되고, 실패한 요청은 아무것도 남기지 않는다. `available_qty + held_qty + sold_qty = total_qty`가 유지된다.
@@ -295,10 +297,10 @@ sequenceDiagram
     participant H as hold.py
     participant DB as PostgreSQL
 
-    U1->>H: ./app hold 7
-    U2->>H: ./app hold 7
+    U1->>H: ./app hold 1
+    U2->>H: ./app hold 1
     H->>DB: [세션 1] BEGIN, QRY-09 조건부 UPDATE
-    Note over DB: drop_event 7 행 잠금<br/>available 1 → 0
+    Note over DB: drop_event 1 행 잠금<br/>available 1 → 0
     H->>DB: [세션 2] BEGIN, QRY-09 조건부 UPDATE
     Note over DB: 세션 2는 행 잠금 대기
     H->>DB: [세션 1] QRY-10 확보 기록 생성
@@ -314,7 +316,7 @@ sequenceDiagram
 
 | 팀원 | 담당 |
 |---|---|
-| 조가람 | 전체 (1인 팀): 설계(REQ-01 ~ REQ-09, ERD), 구현(FEAT-01 ~ FEAT-09), 검증(TEST-01 ~ TEST-08), 발표 |
+| 1인 개발자 | 전체 (1인 팀): 설계(REQ-01 ~ REQ-09, ERD), 구현(FEAT-01 ~ FEAT-09), 검증(TEST-01 ~ TEST-08), 발표 |
 
 ## 6. 기타 메모
 
