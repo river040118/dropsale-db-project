@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한정판 꿀붕어빵 드롭</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #24211c; --muted: #7a7368; --line: #e6e1d7;
+    --brand: #b4651c; --brand-soft: #f6e6d4; --ok: #2f7d4f; --ok-soft: #e1f1e7;
+    --warn: #a8661b; --warn-soft: #fbeedb; --bad: #b3392f; --bad-soft: #f8e1de;
+    --held: #cf7d1f; --sold: #6f6a60; --avail: #2f7d4f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+           padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; }
+  header h1 span { color: var(--brand); }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 20px; padding: 20px 24px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  section.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 20px; }
+  section.card h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  section.card h2 .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+  input, select, button { font: inherit; }
+  input, select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; min-width: 0; }
+  button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: var(--brand); }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row + .row { margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td { font-size: 15px; line-height: 1.4; }
+  th { font-size: 12px; color: var(--muted); font-weight: 500; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+  .b-sale { background: var(--ok-soft); color: var(--ok); }
+  .b-soon { background: var(--brand-soft); color: var(--brand); }
+  .b-closed { background: #eeebe5; color: var(--muted); }
+  .b-held { background: var(--warn-soft); color: var(--warn); }
+  .b-paid { background: var(--ok-soft); color: var(--ok); }
+  .b-exp { background: #eeebe5; color: var(--muted); }
+  .bar { display: flex; height: 8px; width: 100%; min-width: 150px; border-radius: 4px; overflow: hidden; background: #eee; }
+  .bar i { display: block; height: 100%; flex-shrink: 1; }
+  .bar i.min { min-width: 8px; }
+  .qty { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .qty-lab { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .qty-lab b { font-weight: 600; }
+  .c-avail { color: var(--avail); } .c-held { color: var(--held); } .c-sold { color: var(--sold); }
+  button.big { padding: 8px 18px; font-size: 15px; font-weight: 600; }
+  a.admin-link { color: var(--brand); font-weight: 600; text-decoration: none; }
+  a.admin-link:hover { text-decoration: underline; }
+  .user-chip { display: flex; align-items: center; gap: 10px; }
+  .user-chip b { font-size: 15px; }
+  .balance { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--brand); }
+  .timer { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .timer.low { color: var(--bad); }
+  #log { max-height: 260px; overflow: auto; font-size: 13px; }
+  #log div { padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  #log .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  #log .ok { color: var(--ok); }
+  #log .err { color: var(--bad); }
+  #log .err b { font-weight: 700; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 10px; }
+  .tabs button.on { border-bottom-color: var(--brand); color: var(--brand); font-weight: 600; }
+  .result { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #faf8f4; border: 1px solid var(--line); }
+  .result.bad { background: var(--bad-soft); border-color: #efc4bf; }
+  .result.good { background: var(--ok-soft); border-color: #c4e3cf; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  label.chk { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+  .hidden { display: none !important; }
+  .admin-only { }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🐟 한정판 <span>꿀붕어빵</span> 드롭</h1>
+  <div class="spacer"></div>
+
+  <div id="loggedOut" class="row">
+    <input id="loginId" placeholder="로그인 ID" size="10" autocomplete="username">
+    <input id="loginPw" type="password" placeholder="비밀번호" size="8" autocomplete="current-password">
+    <button class="primary" onclick="doLogin()">로그인</button>
+    <input id="signupName" placeholder="가입 이름(선택)" size="12" maxlength="50" autocomplete="off">
+    <button id="signupBtn" onclick="doSignup()" title="이름을 비우면 ID로 가입합니다">가입</button>
+    <span id="signupStatus" role="status" style="flex-basis:100%;text-align:right"></span>
+  </div>
+
+  <div id="loggedIn" class="user-chip hidden">
+    <span><b id="meName"></b>님 · 잔액 <span class="balance" id="meBalance"></span></span>
+    <a href="#adminCard" class="admin-link hidden" id="adminLink">관리자 화면</a>
+    <input id="chargeAmt" type="number" placeholder="충전 금액" style="width:110px" value="50000">
+    <button onclick="doCharge()">충전</button>
+    <button onclick="doLogout()">로그아웃</button>
+  </div>
+</header>
+
+<main>
+  <div>
+    <section class="card">
+      <h2>드롭 목록 <span class="hint">신청하면 수량이 '확보중'으로 옮겨가고, 결제하면 '판매완료'가 됩니다</span></h2>
+      <div class="row" style="margin-bottom:10px">
+        <select id="category" onchange="search()">
+          <option value="">전체 분류</option><option>간식</option><option>음료</option><option>굿즈</option>
+        </select>
+        <input id="minPrice" type="number" min="0" placeholder="최소 가격" style="width:100px">
+        ~ <input id="maxPrice" type="number" min="0" placeholder="최대 가격" style="width:100px">
+        <button class="primary" onclick="search()">검색</button>
+        <button id="prevBtn" onclick="state.page=Math.max(1,state.page-1); loadDrops()">◀</button>
+        <span id="pageNo" class="muted">1쪽</span>
+        <button id="nextBtn" onclick="state.page++; loadDrops()">▶</button>
+        <label class="chk"><input type="checkbox" id="auto" checked> 2초마다 새로고침</label>
+        <div class="spacer"></div>
+        <div class="legend"><span><i style="background:var(--avail)"></i>판매가능</span><span><i style="background:var(--held)"></i>확보중</span><span><i style="background:var(--sold)"></i>판매완료</span></div>
+      </div>
+      <div class="scroll">
+      <table>
+        <thead><tr><th class="num">번호</th><th>상품</th><th class="num">가격</th><th>판매 기간</th><th>수량</th><th>상태</th><th></th></tr></thead>
+        <tbody id="drops"><tr><td colspan="7" class="muted">불러오는 중…</td></tr></tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="card admin-only hidden" id="adminCard">
+      <h2>관리자</h2>
+      <div class="tabs">
+        <button class="on" data-tab="race">동시 신청 실험 (전용 DB)</button>
+        <button data-tab="expire">만료 처리</button>
+        <button data-tab="report">통계</button>
+        <button data-tab="register">상품·회차 등록</button>
+      </div>
+
+      <div data-pane="race">
+        <div class="row">
+          회차 <input id="raceDrop" type="number" value="1" style="width:70px">
+          동시 요청 <input id="raceClients" type="number" value="20" min="1" max="50" style="width:70px">
+          <select id="raceMode"><option value="safe">safe (조건부 UPDATE)</option><option value="naive">naive (SELECT 후 UPDATE)</option></select>
+          <select id="raceIso"><option value="rc">READ COMMITTED</option><option value="rr">REPEATABLE READ</option></select>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="raceSame"> 같은 회원이 동시에 신청</label>
+          <label class="chk"><input type="checkbox" id="raceReset"> 실험 전에 회차 초기화 (확보·주문 삭제)</label>
+          <button class="primary" onclick="doRace()">실행</button>
+        </div>
+        <div id="raceResult"></div>
+      </div>
+
+      <div data-pane="expire" class="hidden">
+        <p class="muted" style="margin-top:0">만료 시각이 지난 HELD 확보를 EXPIRED로 바꾸고 수량을 '판매가능'으로 되돌립니다.</p>
+        <button class="primary" onclick="doExpire()">만료 처리 실행</button>
+        <div id="expireResult"></div>
+      </div>
+
+      <div data-pane="report" class="hidden">
+        <div class="row">
+          <select id="repKind"><option value="drops">회차별 판매</option><option value="sales">분류·월별 매출</option></select>
+          <input id="repFrom" type="date"> ~ <input id="repTo" type="date">
+          <button class="primary" onclick="doReport()">조회</button>
+        </div>
+        <div class="scroll" style="max-height:360px; overflow:auto; margin-top:10px"><table id="repTable"></table></div>
+      </div>
+
+      <div data-pane="register" class="hidden">
+        <div class="row">
+          <b style="width:60px">상품</b>
+          <input id="pName" placeholder="상품명" size="14">
+          <input id="pCat" placeholder="분류" size="5" value="간식">
+          <input id="pPrice" type="number" placeholder="가격" style="width:90px">
+          <input id="pDesc" placeholder="설명 (선택)" size="14">
+          <button onclick="doAddProduct()">등록</button>
+        </div>
+        <div class="row">
+          <b style="width:60px">회차</b>
+          상품 번호 <input id="dProd" type="number" style="width:64px" value="1">
+          <input id="dOpen" type="datetime-local">
+          ~ <input id="dClose" type="datetime-local">
+          수량 <input id="dQty" type="number" style="width:64px" value="10">
+          유지(분) <input id="dHold" type="number" style="width:56px" value="10">
+          <button onclick="doAddDrop()">등록</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div>
+    <section class="card">
+      <h2>내 확보·주문 내역 <span class="hint">확보 후 제한 시간 안에 결제해야 합니다</span></h2>
+      <div id="historyBox" class="muted">로그인하면 내역이 보입니다.</div>
+      <div class="row hidden" id="histNav" style="margin-top:8px">
+        <button onclick="state.hpage=Math.max(1,state.hpage-1); loadHistory()">◀</button>
+        <span id="hpageNo" class="muted">1쪽</span>
+        <button onclick="state.hpage++; loadHistory()">▶</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>실행 기록 <span class="hint">요청 결과와 DB가 돌려준 오류</span></h2>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const state = {
+  token: sessionStorage.getItem("token"),
+  me: null, page: 1, hpage: 1,
+  skew: 0,        // 서버 시각 - 브라우저 시각 (ms)
+  holds: [],
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const won = (n) => n == null ? "" : Number(n).toLocaleString("ko-KR") + "P";
+const fmt = (iso, sec) => {
+  if (!iso) return "";
+  const d = new Date(iso), p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getMonth()+1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` + (sec ? `:${p(d.getSeconds())}` : "");
+};
+const serverNow = () => Date.now() + state.skew;
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Session": state.token || "" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+  if (!res.ok) {
+    if (res.status === 401 && state.token && path !== "/api/login") { clearSession(); }
+    const err = new Error(data.error || `HTTP ${res.status}`);
+    err.type = data.type;
+    throw err;
+  }
+  if (data.now) state.skew = new Date(data.now).getTime() - Date.now();
+  return data;
+}
+
+function log(msg, ok = true) {
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  const row = document.createElement("div");
+  const body = ok ? esc(msg) : esc(msg).replace(/\(([A-Za-z0-9_]+)\)/g, "(<b>$1</b>)");
+  row.innerHTML = `<span class="t">${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}</span><span class="${ok ? "ok" : "err"}">${body}</span>`;
+  $("log").prepend(row);
+}
+async function run(label, fn) {
+  try { const r = await fn(); return r; }
+  catch (e) { log(`${label} 실패: ${e.message}`, false); }
+}
+function setBalance(balance) {
+  if (state.me) { state.me.balance = balance; renderMe(); }
+}
+
+// ---------- 로그인 ----------
+async function doLogin() {
+  const login_id = $("loginId").value.trim(), password = $("loginPw").value;
+  const r = await run("로그인", () => api("POST", "/api/login", { login_id, password }));
+  if (!r) return;
+  state.token = r.token; sessionStorage.setItem("token", r.token);
+  $("loginPw").value = "";
+  log(`${login_id} 로그인`);
+  await refreshMe(); loadHistory(); loadDrops();
+}
+async function doSignup() {
+  const login_id = $("loginId").value.trim(), password = $("loginPw").value;
+  const status = $("signupStatus"), button = $("signupBtn");
+  if (button.disabled) return;
+  if (!login_id || !password) {
+    status.textContent = "ID와 비밀번호를 입력하세요.";
+    return;
+  }
+  const name = $("signupName").value.trim() || login_id;
+  button.disabled = true;
+  status.textContent = "가입 중…";
+  try {
+    const r = await api("POST", "/api/signup", { login_id, password, name });
+    log(`가입 완료: 회원 번호 ${r.member_id}`);
+    $("signupName").value = "";
+    status.textContent = "가입이 완료됐습니다. 로그인해 주세요.";
+    await doLogin();
+    if (state.me) status.textContent = "";
+  } catch (e) {
+    status.textContent = e.type === "DuplicateLoginError"
+      ? "이미 가입된 ID입니다. 로그인해 주세요." : "가입 실패: " + e.message;
+    log(status.textContent, false);
+  } finally {
+    button.disabled = false;
+  }
+}
+async function doLogout() {
+  await api("POST", "/api/logout").catch(() => {});
+  clearSession(); log("로그아웃");
+}
+function clearSession() {
+  state.token = null; state.me = null; state.holds = [];
+  sessionStorage.removeItem("token");
+  renderMe(); $("historyBox").innerHTML = "로그인하면 내역이 보입니다."; $("histNav").classList.add("hidden");
+  renderDropsCache();
+}
+async function refreshMe() {
+  if (!state.token) return renderMe();
+  try { state.me = await api("GET", "/api/me"); } catch { state.me = null; }
+  renderMe();
+}
+function renderMe() {
+  const me = state.me;
+  $("loggedOut").classList.toggle("hidden", !!me);
+  $("loggedIn").classList.toggle("hidden", !me);
+  $("adminCard").classList.toggle("hidden", !(me && me.role === "ADMIN"));
+  $("adminLink").classList.toggle("hidden", !(me && me.role === "ADMIN"));
+  if (me) {
+    $("meName").textContent = me.login_id;
+    $("meBalance").textContent = won(me.balance);
+  }
+}
+async function doCharge() {
+  const amount = Number($("chargeAmt").value);
+  const r = await run("충전", () => api("POST", "/api/charge", { amount }));
+  if (r) { setBalance(r.balance); log(`충전 완료: ${won(amount)} → 잔액 ${won(r.balance)}`); }
+}
+
+// ---------- 드롭 ----------
+let dropsCache = [], dropsHtml = "";
+const filters = { min: "", max: "" };
+function search() {
+  filters.min = $("minPrice").value.trim();
+  filters.max = $("maxPrice").value.trim();
+  state.page = 1;
+  loadDrops();
+}
+async function loadDrops() {
+  try {
+    const qs = new URLSearchParams({ page: state.page, category: $("category").value, min_price: filters.min, max_price: filters.max });
+    const r = await api("GET", `/api/drops?${qs}`);
+    dropsCache = r.drops; $("pageNo").textContent = `${state.page}쪽`;
+    $("prevBtn").disabled = state.page <= 1;
+    $("nextBtn").disabled = !r.has_next;
+    $("nextBtn").title = r.has_next ? "" : "다음 쪽 없음";
+    renderDropsCache();
+  } catch (e) {
+    dropsHtml = "";
+    $("drops").innerHTML = `<tr><td colspan="7" class="err" style="color:var(--bad)">${esc(e.message)}</td></tr>`;
+  }
+}
+function holdButton(d) {
+  if (d.state === "예정") return `<button disabled>오픈 전</button>`;
+  if (d.state !== "판매중" || d.available <= 0) return `<button disabled>매진</button>`;
+  if (!state.me) return `<span title="로그인 후 신청"><button class="primary" disabled>신청</button></span>`;
+  return `<button class="primary" onclick="doHold(${d.drop_id})">신청</button>`;
+}
+function renderDropsCache() {
+  let html;
+  if (!dropsCache.length) {
+    html = `<tr><td colspan="7" class="muted">결과 없음</td></tr>`;
+  } else {
+    const badge = { "판매중": "b-sale", "예정": "b-soon", "마감": "b-closed" };
+    html = dropsCache.map(d => {
+      const total = d.available + d.held + d.sold || 1;
+      const seg = (n, color) => `<i class="${n > 0 ? "min" : ""}" style="width:${(100 * n / total).toFixed(1)}%;background:var(${color})"></i>`;
+      return `<tr>
+        <td class="num">${d.drop_id}</td>
+        <td>${esc(d.name)}<div class="qty">${esc(d.category)}</div></td>
+        <td class="num">${won(d.price)}</td>
+        <td class="qty">${fmt(d.open_at)}<br>~ ${fmt(d.close_at)}</td>
+        <td><div class="bar">${seg(d.available, "--avail")}${seg(d.held, "--held")}${seg(d.sold, "--sold")}</div>
+            <div class="qty-lab">판매가능 <b class="c-avail">${d.available}</b> · 확보중 <b class="c-held">${d.held}</b> · 판매완료 <b class="c-sold">${d.sold}</b></div></td>
+        <td><span class="badge ${badge[d.state] || "b-closed"}">${esc(d.state)}</span></td>
+        <td>${holdButton(d)}</td>
+      </tr>`;
+    }).join("");
+  }
+  if (html !== dropsHtml) { dropsHtml = html; $("drops").innerHTML = html; }
+}
+async function doHold(dropId) {
+  const r = await run(`회차 ${dropId} 신청`, () => api("POST", "/api/hold", { drop_id: dropId }));
+  if (r) log(`회차 ${dropId} 확보 완료: 확보 번호 ${r.hold_id}, ${fmt(r.expires_at, true)}까지 결제`);
+  loadDrops(); loadHistory();
+}
+
+// ---------- 내역 ----------
+async function loadHistory() {
+  if (!state.token) return;
+  try {
+    const r = await api("GET", `/api/history?page=${state.hpage}`);
+    state.holds = r.holds; $("hpageNo").textContent = `${state.hpage}쪽`; $("histNav").classList.remove("hidden");
+    renderHistory();
+  } catch (e) { $("historyBox").textContent = e.message; }
+}
+function renderHistory() {
+  if (!state.holds.length) { $("historyBox").innerHTML = `<span class="muted">내역이 없습니다.</span>`; return; }
+  const now = serverNow();
+  $("historyBox").innerHTML = `<table><thead><tr><th class="num">확보</th><th>상품</th><th>상태</th><th>남은 시간 / 주문</th><th></th></tr></thead><tbody>${
+    state.holds.map(h => {
+      let st = h.status, cls = { HELD: "b-held", PAID: "b-paid", EXPIRED: "b-exp" }[st], label = { HELD: "확보중", PAID: "결제완료", EXPIRED: "만료" }[st];
+      let info = "", action = "";
+      if (st === "HELD") {
+        const left = Math.floor((new Date(h.expires_at).getTime() - now) / 1000);
+        if (left > 0) {
+          info = `<span class="timer ${left < 60 ? "low" : ""}">${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</span>`;
+          action = `<button class="primary big" onclick="doPay(${h.hold_id})">결제</button>`;
+        } else {
+          info = `<span class="muted">시간 초과 (만료 처리 전)</span>`;
+          action = `<button class="big" onclick="doPay(${h.hold_id})" title="만료 오류를 확인할 수 있습니다">결제</button>`;
+        }
+      } else if (st === "PAID") {
+        info = `주문 번호 ${h.order_id} · ${won(h.amount)}`;
+      }
+      return `<tr><td class="num">${h.hold_id}</td><td>${esc(h.name)}<div class="qty">${fmt(h.held_at, true)}</div></td>
+        <td><span class="badge ${cls}">${label}</span></td><td>${info}</td><td>${action}</td></tr>`;
+    }).join("")
+  }</tbody></table>`;
+}
+async function doPay(holdId) {
+  const r = await run(`확보 ${holdId} 결제`, () => api("POST", "/api/pay", { hold_id: holdId }));
+  if (r) { setBalance(r.balance); log(`결제 완료: 주문 ${r.order_id}, ${won(r.price)} 사용 (잔액 ${won(r.balance)})`); }
+  loadHistory(); loadDrops();
+}
+
+// ---------- 관리자 ----------
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("[data-pane]").forEach(p => p.classList.toggle("hidden", p.dataset.pane !== b.dataset.tab));
+});
+
+async function doRace() {
+  const body = {
+    drop_id: Number($("raceDrop").value), clients: Number($("raceClients").value),
+    mode: $("raceMode").value, isolation: $("raceIso").value,
+    same_member: $("raceSame").checked, reset: $("raceReset").checked,
+  };
+  if (body.reset && !confirm(`회차 ${body.drop_id}의 확보·주문을 모두 지우고 수량을 초기화합니다. 계속할까요?`)) return;
+  $("raceResult").innerHTML = `<div class="result muted">실행 중…</div>`;
+  const r = await run("동시 신청 실험", () => api("POST", "/api/race", body));
+  if (!r) { $("raceResult").innerHTML = ""; return; }
+  const fails = Object.entries(r.failures).map(([k, v]) => `${esc(k)} ${v}건`).join(", ") || "없음";
+  $("raceResult").innerHTML = `<div class="result ${r.oversold ? "bad" : "good"}">
+    <b>요청 ${r.clients}건 / 성공 ${r.success}건 / 실패 ${r.clients - r.success}건</b> <span class="muted">(${fails})</span><br>
+    최종 수량: 판매가능 ${r.available}, 확보중 ${r.held}, 판매완료 ${r.sold} (합계 ${r.available + r.held + r.sold}, 총 수량 ${r.total})<br>
+    HELD 확보 기록: ${r.held_rows}건
+    ${r.oversold ? `<br><b>※ 수량과 확보 기록이 맞지 않습니다: 초과 판매 발생</b>` : `<br>수량과 확보 기록이 일치합니다.`}
+  </div>`;
+  log(`실험(${body.mode}/${body.isolation}) 회차 ${body.drop_id}: 성공 ${r.success}/${r.clients}${r.oversold ? " · 초과 판매" : ""}`, !r.oversold);
+  loadDrops(); loadHistory();
+}
+async function doExpire() {
+  const r = await run("만료 처리", () => api("POST", "/api/expire"));
+  if (r) { $("expireResult").innerHTML = `<div class="result">만료 처리: ${r.expired}건</div>`; log(`만료 처리: ${r.expired}건`); }
+  loadDrops(); loadHistory();
+}
+async function doReport() {
+  const kind = $("repKind").value;
+  const r = await run("통계", () => api("GET", `/api/report?kind=${kind}&from=${$("repFrom").value}&to=${$("repTo").value}`));
+  if (!r) return;
+  let head, rows;
+  if (kind === "drops") {
+    head = ["회차", "상품명", "총 수량", "판매", "판매율(%)", "확보 건수", "결제 전환율(%)", "만료율(%)"];
+    rows = r.rows;
+  } else {
+    head = ["분류", "월", "주문 수", "매출"];
+    rows = r.rows.map(x => [x[0] || "(전체)", x[1] ? x[1].slice(0, 7) : (x[0] ? "(소계)" : ""), x[2], won(x[3])]);
+  }
+  $("repTable").innerHTML = `<thead><tr>${head.map((h, i) => `<th class="${i > 1 ? "num" : ""}">${h}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(x => `<tr>${x.map((v, i) => `<td class="${i > 1 ? "num" : ""}">${esc(v)}</td>`).join("")}</tr>`).join("") || `<tr><td class="muted">결과 없음</td></tr>`}</tbody>`;
+}
+async function doAddProduct() {
+  const body = { name: $("pName").value, category: $("pCat").value, price: $("pPrice").value, description: $("pDesc").value };
+  const r = await run("상품 등록", () => api("POST", "/api/add-product", body));
+  if (r) { log(`상품 등록 완료: 상품 번호 ${r.product_id}`); $("dProd").value = r.product_id; }
+}
+async function doAddDrop() {
+  const body = { product_id: $("dProd").value, open_at: $("dOpen").value, close_at: $("dClose").value,
+                 qty: $("dQty").value, hold_minutes: $("dHold").value };
+  const r = await run("회차 등록", () => api("POST", "/api/add-drop", body));
+  if (r) { log(`회차 등록 완료: 회차 번호 ${r.drop_id}`); loadDrops(); }
+}
+
+// ---------- 초기화 ----------
+(function init() {
+  const today = new Date(), iso = (d) => d.toISOString().slice(0, 10);
+  $("repTo").value = iso(today);
+  $("repFrom").value = iso(new Date(today.getTime() - 365 * 864e5));
+  const local = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  $("dOpen").value = local(new Date(today.getTime() + 864e5));
+  $("dClose").value = local(new Date(today.getTime() + 2 * 864e5));
+  $("loginPw").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
+  ["minPrice", "maxPrice"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") search(); }));
+
+  refreshMe().then(loadHistory);
+  loadDrops();
+  setInterval(() => { if ($("auto").checked) { loadDrops(); if (state.me) { loadHistory(); refreshMe(); } } }, 2000);
+  setInterval(() => { if (state.holds.some(h => h.status === "HELD")) renderHistory(); }, 1000);
+})();
+</script>
+</body>
+</html>

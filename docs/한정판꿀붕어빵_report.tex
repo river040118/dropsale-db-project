@@ -1,0 +1,469 @@
+% !TEX program = xelatex
+% =====================================================================
+%  데이터베이스체제 텀프로젝트 최종 보고서 템플릿
+%
+%  1. XeLaTeX로 컴파일합니다. (Overleaf: 프로젝트의 컴파일러를 XeLaTeX로 바꿉니다)
+%  2. 파일 이름의 "팀명"을 팀 이름으로 바꿉니다.  예) 팀명_report.tex -> dbking_report.tex
+%  3. 회색 괄호 안의 안내 문장(\guide{...})은 지우고 내용으로 바꿉니다.
+%  4. 그림 파일은 이 .tex 파일과 같은 docs/ 폴더에 두고, 파일 이름은 영문으로 짓습니다.
+%     그림이 준비되면 \figbox{...} 줄을 지우고, 그 아래 \includegraphics 줄 앞의 %를 지웁니다.
+%  5. 표와 본문에서 밑줄(_), %, &, # 기호는 \_ \% \& \# 처럼 앞에 \를 붙여 씁니다.
+%     (Verbatim 안의 SQL은 그대로 써도 됩니다)
+%  6. 예시 SQL은 형식을 보여 주기 위한 것입니다. 자기 프로젝트의 SQL로 바꿉니다.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifXeTeX\else
+  \errmessage{Compile this file with XeLaTeX. On Overleaf, set the compiler of the project to XeLaTeX}
+  \csname @@end\endcsname
+\fi
+
+\usepackage[hangul]{kotex}         % 한글 (목차, 그림, 표 이름도 한글로 나옵니다)
+% 한글 글꼴: Noto CJK 글꼴이 있으면 쓰고, 없으면 kotex 기본 글꼴(은글꼴)을 씁니다.
+\IfFontExistsTF{Noto Serif CJK KR}{%
+  \setmainhangulfont{Noto Serif CJK KR}
+  \setsanshangulfont{Noto Sans CJK KR}
+  \setmonohangulfont{Noto Sans CJK KR}
+}{}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx}              % 그림
+\usepackage{booktabs}              % 표의 가로줄
+\usepackage{tabularx}              % 폭을 맞추는 표
+\usepackage{xcolor}
+\usepackage{fvextra}               % SQL 코드 (한글이 섞여도 순서가 바뀌지 않습니다)
+\usepackage[hidelinks]{hyperref}   % 목차와 링크
+
+% SQL 코드 블록 모양: \begin{Verbatim} ... \end{Verbatim}
+\fvset{frame=single, framesep=2mm, fontsize=\small, breaklines=true}
+
+\setcounter{tocdepth}{1}           % 목차에는 장 제목만 보입니다
+
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric}
+\renewcommand{\arraystretch}{1.22}
+\setlength{\emergencystretch}{3em}
+\newcommand{\id}[1]{\texttt{\detokenize{#1}}}
+\title{데이터베이스체제 텀프로젝트 최종 보고서\\[6pt]\large 한정판 드롭 판매 시스템의 재고 확보와 결제}
+\author{한정판 꿀붕어빵 \quad 1인 프로젝트}
+\date{2026년 12월}
+\begin{document}
+\maketitle
+\tableofcontents
+\vfill
+\noindent\textbf{실험 요약}\par
+마지막 한 개를 다섯 명이 동시에 신청했다. 잔여 수량을 읽고 나중에 덮어쓰는 실험에서는 잔여 수량이 0인데 확보 이력은 다섯 건이었다. 같은 회차에 수량 합계 제약을 적용하자 네 건이 거절됐다. 실제 신청 경로에서는 조건부 갱신으로 경쟁을 처리했다. 이 경로에 20명이 동시에 신청했을 때 확보 이력은 한 건만 남았다.
+\clearpage
+\section{개요}
+\subsection{주제와 목적}
+최근 두바이 쫀득 쿠키(두쫀쿠)와 찹쌀떡 등 하루 판매 수량이 정해진 디저트가 인기를 끌면서, 나도 원하는 디저트를 사기 위해 매장 앞에서 오랫동안 줄을 선 적이 있다. 하지만 내 차례가 왔을 때는 사고 싶었던 품목이 이미 동나 있었다. 가장 불편했던 점은 내 차례까지 그 품목이 남아 있을지 모르는 채로 계속 기다려야 한다는 것이었다.
+
+이 경험을 바탕으로 매장에 가기 전에 원하는 품목을 한 개씩 확보하고 결제할 수 있는 온라인 한정 판매 시스템을 기획했다. 여러 사람이 마지막 한 개를 동시에 신청해도 한 사람만 확보할 수 있도록 하고, 그 사람이 기한 안에 결제하지 않으면 만료 처리를 통해 다른 사람에게도 구매 기회가 돌아가도록 설계했다.
+\subsection{주요 기능}
+회원은 상품을 검색하고 포인트를 충전해 확보한 상품을 결제한다. 관리자는 상품과 판매 회차를 등록하고 만료분을 회수하며 회차별 판매율과 분류별 월 매출을 조회한다. 웹과 명령행에서 같은 Python 업무 함수를 호출한다.
+\subsection{실행 환경}
+실습 서버의 PostgreSQL 16.14에 로컬 Python 3.12.16과 psycopg 3.3.10으로 접속했다. 웹은 표준 라이브러리의 ThreadingHTTPServer를 사용한다. 한 명이 요구 분석, 스키마 설계, 구현 및 검증을 담당하는 구성이다.
+
+\section{요구사항과 사용자 시나리오}
+\subsection{요구사항}
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule ID & 처리 규칙 & 기능\\\midrule
+REQ-01 & 로그인 ID 중복을 막고 관리자 작업은 역할을 확인한다. & FEAT-01\\
+REQ-02 & 양수만 충전하고 잔액과 원장을 함께 변경한다. & FEAT-02\\
+REQ-03 & 기존 상품에 양수 수량과 유효한 판매 기간을 지정한다. & FEAT-03\\
+REQ-04 & 분류와 가격으로 검색하고 본인 내역을 페이지별로 조회한다. & FEAT-04\\
+REQ-05 & 판매 중 재고가 있을 때 회원당 회차별 한 개만 확보한다. & FEAT-05\\
+REQ-06 & 본인의 유효한 확보에 잔액이 충분하면 한 번만 결제한다. & FEAT-06\\
+REQ-07 & 만료 처리 시 미결제 수량을 판매 가능 수량으로 돌린다. & FEAT-07\\
+REQ-08 & 기간별 판매율과 분류별 월 매출을 집계한다. & FEAT-08\\
+REQ-09 & 같은 데이터에서 인덱스 적용 전후의 실행 계획을 비교한다. & FEAT-09\\
+\bottomrule\end{tabularx}
+\clearpage
+\subsection{사용자 시나리오}
+\paragraph{정상 구매} 신규 회원이 50,000P를 충전하고 2회차 슈크림 세트 한 개를 확보한다. 12,000P를 결제하면 내역에 주문이 한 건 생기고 잔액은 38,000P가 된다.
+\paragraph{마지막 재고 경쟁} 서로 다른 회원이 1회차의 마지막 한 개를 신청한다. 먼저 갱신한 요청이 커밋되면 나머지 요청은 갱신할 행이 없어 확보 이력을 만들지 않는다.
+\paragraph{결제 중단과 만료} 포인트 차감 직후 프로그램이 종료되면 차감은 취소된다. 기한 안에는 다시 결제할 수 있다. 기한을 넘기면 결제가 거절되고 관리자의 만료 처리 후 재고가 복구된다.
+\subsection{UML 다이어그램}
+\begin{center}
+\begin{tikzpicture}[font=\small,uc/.style={draw,ellipse,minimum width=3.6cm,minimum height=.73cm}]
+\draw (1.6,-2.9) rectangle (12.4,.7);
+\node at (7,.38){한정판 판매 시스템};
+\foreach \x/\who in {0/회원,14/관리자}{
+\draw (\x,-.75) circle (.18) (\x,-.93)--(\x,-1.5) (\x-.32,-1.1)--(\x+.32,-1.1) (\x-.32,-1.84)--(\x,-1.5)--(\x+.32,-1.84);
+\node at (\x,-2.15){\who};}
+\foreach \y/\a/\b in {-.45/상품 검색과 충전/상품과 회차 등록,-1.4/확보와 결제/만료 재고 회수,-2.35/내 주문 조회/판매 통계 조회}{
+\node[uc] (a) at (4.2,\y){\a};\node[uc] (b) at (9.8,\y){\b};
+\draw (.32,-1.1)--(a.west) (13.68,-1.1)--(b.east);}
+\end{tikzpicture}
+
+{\small 그림 1. 역할별 유스케이스}
+
+\medskip
+\begin{tikzpicture}[font=\small]
+\foreach \x/\name in {0/회원,5.6/결제 모듈,12/PostgreSQL}{
+\node[draw,minimum width=2.5cm] at (\x,0){\name};
+\draw[dashed] (\x,-.32)--(\x,-6.4);}
+\draw[->] (0,-.8)--node[above]{확보 번호 전송}(5.6,-.8);
+\draw[->] (5.6,-1.55)--node[above]{BEGIN, 확보 행 잠금}(12,-1.55);
+\draw[->,dashed] (12,-2.3)--node[above]{소유자, 상태, 만료 여부, 가격}(5.6,-2.3);
+\draw[->] (5.6,-3.05)--node[above]{잔액 조건부 차감}(12,-3.05);
+\draw (-.65,-3.35) rectangle (12.65,-6.35);
+\node[anchor=west] at (-.6,-3.68){alt [정상]};
+\draw[->] (5.6,-4.05)--node[above]{주문, 원장, 상태, 수량 갱신 후 COMMIT}(12,-4.05);
+\draw[->,dashed] (5.6,-4.65)--node[above]{주문 번호와 잔액}(0,-4.65);
+\draw[dashed] (-.65,-4.86)--(12.65,-4.86);
+\node[anchor=west] at (-.6,-5.2){[잔액 부족]};
+\draw[->] (5.6,-5.53)--node[above]{갱신 0행 확인 후 ROLLBACK}(12,-5.53);
+\draw[->,dashed] (5.6,-6.17)--node[above]{포인트 부족 안내}(0,-6.17);
+\end{tikzpicture}
+
+{\small 그림 2. 유효한 확보의 결제 트랜잭션}
+\end{center}
+\clearpage
+\section{데이터베이스 설계}
+\subsection{ERD}
+\begin{center}
+\begin{tikzpicture}[font=\small,ent/.style={draw,align=left,minimum width=4.1cm,minimum height=1.8cm},edge/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+\node[ent] (p) at (0,0){\textbf{product}\\PK product\_id\\name, price};
+\node[ent] (d) at (0,-3.4){\textbf{drop\_event}\\PK drop\_id\\FK product\_id\\total\_qty};
+\node[ent] (h) at (5.35,-3.4){\textbf{stock\_hold}\\PK hold\_id\\FK drop\_id, member\_id\\status, expires\_at};
+\node[ent] (m) at (5.35,0){\textbf{member}\\PK member\_id\\UQ login\_id\\point\_balance};
+\node[ent] (l) at (10.7,0){\textbf{point\_ledger}\\PK ledger\_id\\FK member\_id\\FK UQ order\_id};
+\node[ent] (o) at (10.7,-3.4){\textbf{orders}\\PK order\_id\\FK UQ hold\_id\\amount};
+\foreach \a/\b in {p/d,m/h,m/l,d/h}{\draw[->] (\a)--node[edge]{1 : 0..*}(\b);}
+\draw[->] (h)--node[edge]{1 : 0..1}(o);
+\draw[->] (o)--node[edge]{0..1 : 0..1}(l);
+\end{tikzpicture}
+
+{\small 그림 3. 주요 속성과 키. 화살표는 부모에서 자식으로 향한다.}
+\end{center}
+한 회차에는 한 상품만 연결된다. 회원과 회차 사이의 다대다 관계를 확보 이력으로 풀었다. 충전 원장에는 주문이 없다. 결제 원장은 주문을 참조하고, 주문 한 건에 원장이 반드시 존재하는지는 별도 정합성 검사로 확인한다.
+\subsection{테이블 구성}
+기본적으로 모든 열은 NOT NULL이다. 예외는 NULL로 표시했다. PK는 자동 증가하며, 별도 기본값이 없는 필수 열은 삽입할 때 지정한다. FK는 같은 이름의 부모 PK를 참조한다.
+\par\medskip\noindent\textbf{member}\par\smallskip{\small\begin{tabularx}{\linewidth}{@{}lllX@{}}\toprule 열 & 자료형 & 키와 기본값 & 의미 및 조건\\\midrule
+member\_id & BIGSERIAL & PK & 회원 번호\\
+login\_id & VARCHAR(30) & UQ & 로그인 ID\\
+password\_hash & VARCHAR(200) & -- & 비밀번호 해시\\
+name & VARCHAR(50) & -- & 표시 이름\\
+role & VARCHAR(10) & 기본 MEMBER & MEMBER 또는 ADMIN\\
+point\_balance & INTEGER & 기본 0 & 잔액 0 이상\\
+created\_at & TIMESTAMPTZ & 기본 now() & 가입 시각\\
+\bottomrule\end{tabularx}}
+\par\medskip\noindent\textbf{product}\par\smallskip{\small\begin{tabularx}{\linewidth}{@{}lllX@{}}\toprule 열 & 자료형 & 키와 기본값 & 의미 및 조건\\\midrule
+product\_id & BIGSERIAL & PK & 상품 번호\\
+name & VARCHAR(100) & -- & 상품명\\
+category & VARCHAR(30) & -- & 분류\\
+price & INTEGER & -- & 양수 가격\\
+description & TEXT & NULL & 상품 설명\\
+created\_at & TIMESTAMPTZ & 기본 now() & 등록 시각\\
+\bottomrule\end{tabularx}}
+\clearpage
+\par\medskip\noindent\textbf{drop\_event}\par\smallskip{\small\begin{tabularx}{\linewidth}{@{}lllX@{}}\toprule 열 & 자료형 & 키와 기본값 & 의미 및 조건\\\midrule
+drop\_id & BIGSERIAL & PK & 회차 번호\\
+product\_id & BIGINT & FK & 판매 상품\\
+open\_at & TIMESTAMPTZ & -- & 판매 시작\\
+close\_at & TIMESTAMPTZ & -- & 시작 이후 마감\\
+total\_qty & INTEGER & -- & 총량 양수\\
+available\_qty & INTEGER & -- & 판매 가능 0 이상\\
+held\_qty & INTEGER & 기본 0 & 확보 중 0 이상\\
+sold\_qty & INTEGER & 기본 0 & 판매 완료 0 이상\\
+hold\_minutes & INTEGER & 기본 10 & 확보 시간 1--60분\\
+\bottomrule\end{tabularx}}
+\par\medskip\noindent\textbf{stock\_hold}\par\smallskip{\small\begin{tabularx}{\linewidth}{@{}lllX@{}}\toprule 열 & 자료형 & 키와 기본값 & 의미 및 조건\\\midrule
+hold\_id & BIGSERIAL & PK & 확보 번호\\
+drop\_id & BIGINT & FK & 대상 회차\\
+member\_id & BIGINT & FK & 신청 회원\\
+status & VARCHAR(10) & -- & HELD, PAID, EXPIRED\\
+held\_at & TIMESTAMPTZ & -- & 확보 시각\\
+expires\_at & TIMESTAMPTZ & -- & 확보 이후 만료\\
+closed\_at & TIMESTAMPTZ & NULL & 처리 완료 시각\\
+\bottomrule\end{tabularx}}
+\par\medskip\noindent\textbf{orders}\par\smallskip{\small\begin{tabularx}{\linewidth}{@{}lllX@{}}\toprule 열 & 자료형 & 키와 기본값 & 의미 및 조건\\\midrule
+order\_id & BIGSERIAL & PK & 주문 번호\\
+hold\_id & BIGINT & FK, UQ & 결제한 확보\\
+amount & INTEGER & -- & 양수 결제액\\
+ordered\_at & TIMESTAMPTZ & 기본 now() & 결제 시각\\
+\bottomrule\end{tabularx}}
+\clearpage
+\par\medskip\noindent\textbf{point\_ledger}\par\smallskip{\small\begin{tabularx}{\linewidth}{@{}lllX@{}}\toprule 열 & 자료형 & 키와 기본값 & 의미 및 조건\\\midrule
+ledger\_id & BIGSERIAL & PK & 원장 번호\\
+member\_id & BIGINT & FK & 대상 회원\\
+change\_amount & INTEGER & -- & 충전 양수, 결제 음수\\
+reason & VARCHAR(10) & -- & CHARGE 또는 PAYMENT\\
+order\_id & BIGINT & FK, UQ, NULL & 결제 시에만 필수\\
+created\_at & TIMESTAMPTZ & 기본 now() & 기록 시각\\
+\bottomrule\end{tabularx}}
+
+\subsection{정규화}
+회원 번호가 로그인 ID와 이름을 결정하고, 로그인 ID도 회원을 유일하게 식별한다. 상품 번호가 상품명과 가격을 결정하므로 회차에는 상품 번호만 둔다. 회차 번호는 판매 기간과 배정량을, 확보 번호는 회원과 회차 및 상태를 결정한다. 만료 뒤 재신청이 가능해 회원과 회차의 조합은 전체 확보 이력의 후보키가 아니다.
+
+주문 번호와 확보 번호는 각각 주문을 식별한다. 주문 금액은 결제 당시 값으로 보관한다. 원장 번호는 증감액과 사유를 결정한다. 충전에 주문 번호가 없어 원장의 주문 번호를 전체 후보키로 볼 수 없다. 각 기본 사실은 해당 테이블의 키에 완전히 종속되도록 분리했다. 따라서 여섯 테이블의 논리 설계는 3NF를 만족한다. 예외는 의도적으로 둔 파생 값 두 가지다. 회차의 판매 가능 수량은 총량에서 확보 중·판매 완료 수량을 빼서 구할 수 있고, 회원 잔액은 원장 합계로 구할 수 있다. 이 둘을 저장한 이유는 한 행의 조건부 UPDATE로 동시 차감을 처리하기 위해서다. 위험은 이력과 값이 어긋나는 것이다. 같은 트랜잭션 안에서 함께 변경하고, 합계·잔액 CHECK와 정합성 검사(QRY-24, \id{verify_readonly.sql})로 불일치를 확인한다.
+\subsection{무결성 제약조건}
+\begin{Verbatim}
+CHECK (available_qty + held_qty + sold_qty = total_qty)
+CHECK ((status = 'HELD') = (closed_at IS NULL))
+\end{Verbatim}
+\begin{Verbatim}
+CREATE UNIQUE INDEX ux_hold_one_per_member
+ON stock_hold (drop_id, member_id) WHERE status IN ('HELD','PAID');
+\end{Verbatim}
+합계 검사는 한 회차 내부만 본다. 확보 이력이 실제로 그만큼 존재하는지는 알 수 없다. 부분 유일 인덱스는 미결제 확보와 구매 완료를 합쳐 한 건만 허용한다. 기한이 지났어도 만료 처리가 실행되어 상태가 바뀌기 전에는 재신청할 수 없다.
+\clearpage
+\section{질의와 인덱스}
+\subsection{기능--함수--질의 대응}
+표의 숫자는 각각 FEAT, FUNC, QRY 뒤의 번호다. 실험 실행 함수는 두 신청 함수 중 하나를 호출한다.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}llXl@{}}
+\toprule 기능 & 함수 & Python 함수명 & 질의\\\midrule
+01 & 01 & register\_member & 01\\
+01 & 02 & authenticate & 02\\
+02 & 03 & charge\_point & 03, 04\\
+03 & 04 & create\_product & 05\\
+03 & 05 & create\_drop & 06\\
+04 & 06 & list\_drops & 07\\
+04 & 07 & list\_my\_holds & 08\\
+05 & 08 & hold\_stock & 09, 10\\
+09 & 09 & hold\_stock\_naive & 11, 12, 10\\
+06 & 10 & pay\_hold & 13, 14, 15, 04, 16, 17\\
+07 & 11 & expire\_holds & 18, 19, 20, 21\\
+08 & 12 & report & 22, 23\\
+09 & 13 & run\_concurrent & FUNC-08, FUNC-09 호출\\
+09 & 14 & check\_consistency & 24\\
+09 & 15 & explain\_queries & 25, 26\\
+\bottomrule\end{tabularx}\end{center}
+\subsection{주요 질의}
+아래 여덟 질의는 명세서의 번호를 따른다. 신청에서는 반환 행이 있어야만 확보를 삽입한다. 부분 유일 인덱스가 삽입을 거부하면 앞선 수량 변경도 취소된다.
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-09 재고 조건부 확보
+UPDATE drop_event
+SET available_qty = available_qty - 1,
+    held_qty = held_qty + 1
+WHERE drop_id = %s
+  AND available_qty > 0
+  AND now() >= open_at AND now() < close_at
+RETURNING hold_minutes;
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-10 확보 기록 생성
+INSERT INTO stock_hold (drop_id, member_id, status, held_at, expires_at)
+VALUES (%s, %s, 'HELD', now(), now() + make_interval(mins => %s))
+RETURNING hold_id, expires_at;
+\end{Verbatim}
+\clearpage
+\noindent\textbf{상품 검색과 본인 이력}\par
+상품 분류를 생략하면 가격 범위만 적용한다. 같은 시각에 등록된 행은 번호로 순서를 정한다. 이력의 LEFT JOIN은 주문이 생기지 않은 확보도 남긴다.
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-07 드롭 목록 검색
+SELECT d.drop_id, p.name, p.category, p.price, d.open_at, d.close_at,
+       d.available_qty, d.held_qty, d.sold_qty,
+       CASE WHEN now() < d.open_at THEN '예정'
+            WHEN now() < d.close_at AND d.available_qty > 0 THEN '판매중'
+            ELSE '마감' END AS state
+FROM drop_event d
+JOIN product p ON p.product_id = d.product_id
+WHERE (%(category)s::varchar IS NULL OR p.category = %(category)s)
+  AND p.price BETWEEN %(min_price)s AND %(max_price)s
+ORDER BY d.open_at DESC, d.drop_id DESC
+LIMIT %(size)s OFFSET %(offset)s;
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-08 내 구매 내역
+SELECT h.hold_id, p.name, h.status, h.held_at, h.expires_at,
+       o.order_id, o.amount
+FROM stock_hold h
+JOIN drop_event d ON d.drop_id = h.drop_id
+JOIN product p ON p.product_id = d.product_id
+LEFT JOIN orders o ON o.hold_id = h.hold_id
+WHERE h.member_id = %s
+ORDER BY h.held_at DESC, h.hold_id DESC
+LIMIT %s OFFSET %s;
+\end{Verbatim}
+\clearpage
+\noindent\textbf{결제와 통계}\par
+결제는 확보 행만 잠근다. 결제에 필요한 포인트가 없으면 QRY-14는 잔액을 반환하지 않는다. QRY-22는 회차별로 먼저 집계해 확보가 없는 회차도 조회한다. 분모가 0인 전환율은 NULL이다.
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-13 확보 잠금 조회
+SELECT h.hold_id, h.member_id, h.status, h.expires_at, h.drop_id, p.price, h.expires_at <= now() AS is_expired
+FROM stock_hold h
+JOIN drop_event d ON d.drop_id = h.drop_id
+JOIN product p ON p.product_id = d.product_id
+WHERE h.hold_id = %s
+FOR UPDATE OF h;
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-14 포인트 조건부 차감
+UPDATE member
+SET point_balance = point_balance - %s
+WHERE member_id = %s AND point_balance >= %s RETURNING point_balance;
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-22 회차별 판매 통계
+WITH s AS (
+    SELECT drop_id,
+           count(*) AS holds,
+           count(*) FILTER (WHERE status = 'PAID') AS paid,
+           count(*) FILTER (WHERE status = 'EXPIRED') AS expired
+    FROM stock_hold
+    GROUP BY drop_id
+)
+SELECT d.drop_id, p.name, d.total_qty, d.sold_qty,
+       round(100.0 * d.sold_qty / d.total_qty, 1) AS sell_rate,
+       coalesce(s.holds, 0) AS holds,
+       round(100.0 * s.paid / NULLIF(s.holds, 0), 1) AS conversion_rate,
+       round(100.0 * s.expired / NULLIF(s.holds, 0), 1) AS expire_rate
+FROM drop_event d
+JOIN product p ON p.product_id = d.product_id
+LEFT JOIN s ON s.drop_id = d.drop_id
+WHERE d.open_at >= %s AND d.open_at < %s
+ORDER BY d.open_at;
+\end{Verbatim}
+\clearpage
+\begin{Verbatim}[fontsize=\footnotesize]
+-- QRY-23 분류별·월별 매출
+SELECT p.category,
+       date_trunc('month', o.ordered_at)::date AS month,
+       count(*) AS order_count,
+       sum(o.amount) AS revenue
+FROM orders o
+JOIN stock_hold h ON h.hold_id = o.hold_id
+JOIN drop_event d ON d.drop_id = h.drop_id
+JOIN product p ON p.product_id = d.product_id
+WHERE o.ordered_at >= %s AND o.ordered_at < %s
+GROUP BY ROLLUP (p.category, date_trunc('month', o.ordered_at))
+ORDER BY p.category NULLS LAST, month NULLS LAST;
+\end{Verbatim}
+월별 매출은 주문 시각을 기준으로 계산한다. ROLLUP 결과에는 분류별 소계와 전체 합계도 포함되므로 화면에서 이 행들을 다시 합산하지 않는다.
+\subsection{인덱스와 실행 계획}
+확보 50,000건 중 만료 대상 313건이 있던 시점에 측정했다. \id{tools/perf.py}는 통계 정보를 갱신하고 트랜잭션 안에서 아래 두 인덱스를 제거한다. 같은 조건의 질의를 EXPLAIN (ANALYZE, BUFFERS)로 실행한 뒤 롤백하여 인덱스를 복원하고 다시 측정한다.
+\begin{Verbatim}
+CREATE INDEX idx_hold_expire ON stock_hold (expires_at)
+WHERE status = 'HELD';
+CREATE INDEX idx_hold_member ON stock_hold
+(member_id, held_at DESC, hold_id DESC);
+\end{Verbatim}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXrr@{}}
+\toprule 조회 & 실행 계획의 변화 & 시간(ms) & shared hit\\\midrule
+QRY-25 & 기존 회차 인덱스와 정렬에서 만료순 인덱스 조회로 변경 & $0.830\to0.131$ & $296\to71$\\
+QRY-26 & 전체 스캔과 정렬에서 회원별 최신순 인덱스 조회로 변경 & $7.562\to0.429$ & $797\to107$\\
+\bottomrule\end{tabularx}\end{center}
+QRY-25의 최초 계획은 예상한 Bitmap Heap Scan과 달랐다. PostgreSQL은 남아 있던 \id{idx_hold_drop}으로 313행을 읽고 정렬했다. 적용 후에는 만료 시각 순서대로 100행에서 멈췄다. QRY-26은 회원의 이력 250행 중 최신 10행을 읽고 주문을 연결했다. shared hit는 공유 버퍼에서 찾은 횟수다. 단일 실행이고 적용 후 측정이 항상 두 번째이므로 시간 차이에는 캐시 효과도 포함될 수 있다. 실제 만료 작업은 1,000행씩 잠그므로 이 수치를 전체 만료 시간으로 해석할 수 없다.
+나머지 인덱스는 다음 용도다. \id{idx_hold_drop}(drop\_id, status)은 회차별 확보 집계(QRY-22, QRY-24), \id{idx_drop_open}(open\_at DESC, drop\_id DESC)은 목록 정렬과 기간 조건(QRY-07, QRY-22), \id{idx_order_time}은 월별 매출의 기간 조건(QRY-23)에 쓴다. 부분 유일 인덱스 \id{ux_hold_one_per_member}는 성능보다 1인 1개 규칙을 위한 것이다.
+\subsection{SQL 인젝션 방지}
+psycopg의 execute에 SQL과 값 튜플 또는 사전을 따로 전달한다. 격리 수준은 rc와 rr에 대응하는 고정 문장 중에서만 고른다. 비밀번호는 사용자별 salt와 scrypt로 처리하고 관리자 권한은 서버에서 검사한다.
+\clearpage
+\section{트랜잭션과 동시성}
+\subsection{트랜잭션 범위}
+연결은 자동 커밋으로 열고 업무 단위마다 \id{with conn.transaction()}을 사용한다. 포인트 충전은 잔액 증가와 원장 삽입을 묶는다. 신청은 재고 이동과 확보 생성을 묶는다. 결제는 확보 잠금, 소유자와 기한 검사, 잔액 차감, 주문과 원장 삽입, 확보 상태 변경, 회차 수량 이동까지 한 번에 커밋한다.
+\subsection{격리 수준}
+신청의 기본값은 READ COMMITTED다. 같은 회차를 수정하는 요청은 행 잠금을 기다린 뒤 최신 행에서 잔여 수량 조건을 다시 검사한다. 마지막 한 개를 앞선 요청이 가져가면 대기 요청은 0행을 갱신한다. 비교 실험의 REPEATABLE READ에서는 동시 변경으로 인한 직렬화 실패가 발생했다. 이 오류는 실험 결과에 포함하고 자동 재시도하지 않았다.
+\subsection{갱신 손실 방지}
+두 요청이 각각 1을 읽고 동일한 0을 기록하면 두 번째 감소가 잔여 수량에 나타나지 않는다. 반면 확보 중 수량은 갱신할 때마다 증가한다. 합계 제약이 없는 경우의 두 요청을 순서대로 쓰면 다음과 같다.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lXXc@{}}
+\toprule 순서 & 요청 A & 요청 B & 가능 / 확보\\\midrule
+1 & 잔여 1 조회 & 잔여 1 조회 & 1 / 0\\
+2 & 0 기록, 확보 증가 & 잠금 대기 & 0 / 1\\
+3 & 커밋 & 과거에 계산한 0 기록, 확보 증가 & 0 / 2\\
+\bottomrule\end{tabularx}
+\end{center}
+실제 신청은 조회와 차감을 QRY-09로 합쳤다. 한 회원이 재고가 충분한 회차에서 동시에 두 번 신청하는 경우에는 부분 유일 인덱스가 별도로 필요하다.
+\subsection{교착 상태 처리}
+결제와 만료 모두 확보 행을 먼저 잠근 뒤 회차를 변경한다. 만료 작업끼리는 트랜잭션 자문 잠금으로 중복 실행을 제한한다. 만료 조회는 FOR UPDATE SKIP LOCKED로 결제 중인 행을 건너뛴다. 건너뛴 결제가 실패하면 다음 만료 작업에서 회수한다. 한 번에 1,000행을 조회해도 잠금은 전체 루프 종료까지 유지된다. 교착 상태가 검출되면 CLI와 웹은 작업 취소와 재시도를 안내한다. 교착을 강제로 발생시키는 실험은 수행하지 않았다.
+\subsection{실패 시 롤백}
+결제의 기한 비교에 쓰는 now()는 트랜잭션 시작 시각이다. 유효한 상태로 시작해 차감 이후 기한이 지나도 결제를 완료할 수 있다. 중단이나 예외로 트랜잭션 블록을 빠져나오면 미커밋 변경을 취소한다. 재요청 시 이미 PAID인 확보는 거절한다.
+\clearpage
+\section{테스트 결과}
+\subsection{테스트 명세와 결과}
+\id{python -u tools/integration.py}로 별도 스키마에서 실행했다. ID와 요구사항은 각각 TEST와 REQ의 번호다. TEST-08은 기존 명세의 실행 계획까지 판정에 포함했다.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l p{1.7cm} X X X l@{}}
+\toprule ID & 요구사항 & 입력 & 기대 결과 & 실제 결과 & 판정\\\midrule
+01 & 01, 02, 05, 06 & 5만P 충전 후 결제 & 주문 1건과 잔액 38,000P & PAID, 원장 2건, 38,000P & 통과\\
+02 & 05 & 재고 1, 20명 & 성공 1명 & 성공 1, 매진 19 & 통과\\
+03 & 05 & 5명, 조회 후 갱신 & 제약 해제 시 초과 확보 & 성공 5 / 1 / 1 & 통과\\
+04 & 05 & 같은 회원 2회 & 두 번째 차감 취소 & 중복 거절 1, 잔여 2 & 통과\\
+05 & 06 & 차감 후 SIGINT & 잔액과 상태 유지 & 중단 전후 동일, 재결제 1건 & 통과\\
+06 & 07 & 잠금 순서 교대 & 한 처리만 반영 & PAID 또는 EXPIRED & 통과\\
+07 & 03, 06 & 잔액, 수량, 기간, FK 오류 & 네 요청 거절 & 주문 0건, 회차 258건 유지 & 통과\\
+08 & 09 & 인덱스 전후 & 예상 스캔, 정렬 제거, 시간 감소 & 최초 스캔 다름, 두 정렬 제거 & 실패\\
+\bottomrule\end{tabularx}\end{center}
+\noindent\textbf{TEST-03의 비교 조건}\par
+일반 신청과 분리한 실험에서만 합계 제약을 제거했다. 조회와 갱신 사이에 지연을 두고 다섯 연결을 동시에 출발시켰다.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}llcX@{}}
+\toprule 격리 수준 & 합계 검사 & 성공 & 결과\\\midrule
+READ COMMITTED & 없음 & 5 & 총 1개에 확보 이력 5건\\
+READ COMMITTED & 있음 & 1 & CheckViolation 4건\\
+REPEATABLE READ & 있음 & 1 & SerializationFailure 4건\\
+\bottomrule\end{tabularx}\end{center}
+결과는 이번 실행의 관측치다. 스레드가 항상 같은 순서로 실행되지는 않는다. 비교 실험을 초기화하고 제약을 복구한 뒤 최종 검사를 실행했다.
+\clearpage
+\subsection{시연 상황별 결과}
+다음은 \id{evidence/test.txt}에서 발췌한 실행 기록이다. 재고 튜플은 판매 가능, 확보 중, 판매 완료, 실제 HELD 건수 순이다. 회원 상태는 잔액, 확보 상태, 해당 확보의 주문 수, 회원 원장 건수 순이다.
+\paragraph{정상 실행과 결과 검증}
+2회차에서 결제 전 확보 중이던 한 개가 판매 완료로 이동했다. 주문 번호 34649는 이 실행에서 생성된 값이다.
+\begin{Verbatim}[fontsize=\footnotesize]
+TEST-01 (2, 1, 0, 1) (34649, 12000, 38000) (38000, 'PAID', 1, 2) (2, 0, 1, 0)
+\end{Verbatim}
+\paragraph{동시 트랜잭션}
+재고 한 개의 경쟁과 동일 회원 중복 신청을 구분했다. 두 실험 모두 실제 확보 기록 한 건과 회차 수량이 일치했다.
+\begin{Verbatim}[fontsize=\footnotesize]
+TEST-02 Counter({'SoldOutOrClosed': 19}) (0, 1, 0, 1)
+TEST-04 Counter({'AlreadyHolding': 1}) (2, 1, 0, 1)
+\end{Verbatim}
+결제 선점 실험에서는 만료 작업이 잠긴 행을 건너뛰었다. 반대 순서에서는 결제가 기다린 뒤 만료 오류를 반환했다. 두 번째 실험에서 잔액은 25,000P로 유지됐다.
+\begin{Verbatim}[fontsize=\footnotesize]
+TEST-06 True (34651, 25000, 25000)
+(25000, 'PAID', 1, 2) (19, 0, 1, 0)
+TEST-06 False 1
+HoldExpiredError 만료된 확보입니다.
+(25000, 'EXPIRED', 0, 2) (50, 0, 0, 0)
+\end{Verbatim}
+\paragraph{잘못된 입력}
+1,000P로 12,000P 상품 결제를 시도했다. 이어 총량 0, 역전된 기간, 없는 상품 번호 999를 각각 입력했다. 잔액 검사는 업무 코드에서 처리하고 회차 등록 오류는 DB 제약 이름으로 구분했다.
+\begin{Verbatim}[fontsize=\footnotesize]
+InsufficientPointError 포인트가 부족합니다. (필요 12,000P)
+InvalidInputError 총 수량은 0보다 커야 합니다. (drop_event_total_ck)
+InvalidInputError 마감 시각은 오픈 시각보다 늦어야 합니다. (drop_event_time_ck)
+InvalidInputError 존재하지 않는 상품 번호입니다. (drop_event_product_id_fkey)
+\end{Verbatim}
+\paragraph{실행 중 중단과 롤백}
+별도 CLI 프로세스가 차감 완료 메시지를 출력했을 때 Ctrl+C에 해당하는 SIGINT를 보냈다. 다른 연결에서 중단 전후 상태를 비교했다. 재결제한 뒤 같은 확보 번호로 한 번 더 결제를 요청해 중복 거절을 확인했다.
+\begin{Verbatim}[fontsize=\footnotesize]
+TEST-05 [디버그] 포인트 차감 완료, 10초 대기 중... 중단되었습니다. 커밋되지 않은 변경은 모두 취소됩니다.
+before/after ((38000, 'HELD', 0, 2), (99, 1, 0, 1)) ((38000, 'HELD', 0, 2), (99, 1, 0, 1))
+AlreadyPaidError 이미 결제된 확보입니다.
+retry (26000, 'PAID', 1, 3)
+\end{Verbatim}
+\clearpage
+\section{결론}
+가장 주의할 결과는 잔여 수량이 0인 두 경우였다. 정상적인 마지막 한 개의 확보와 다섯 건의 초과 확보에서 같은 0이 나왔다. 이를 구분하려면 회차의 합계와 실제 확보 이력을 함께 확인해야 했다.
+
+마지막 검사에서는 아래 다섯 항목의 위반 건수가 모두 0이었다. 이 결과는 실험이 끝난 시점의 상태를 설명한다. 의도적으로 제약을 제거했던 시점의 오류는 TEST-03에 따로 기록했다.
+\begin{Verbatim}[fontsize=\footnotesize]
+balance: 0
+duplicate_active: 0
+stock: 0
+paid_order: 0
+payment_ledger: 0
+\end{Verbatim}
+\begin{itemize}
+\item 잔액과 원장의 증감액 합계를 대조했다. 같은 회원과 회차에 활성 확보가 둘 이상인지 검사했다.
+\item 회차의 총수량과 각 상태의 수량을 비교하고 확보 이력의 HELD 및 PAID 건수와 대조했다.
+\item PAID와 주문 존재 여부를 비교하고 주문에 대응하는 결제 원장의 회원, 사유와 금액을 확인했다.
+\end{itemize}
+
+\paragraph{한계와 다음 실험}
+관리자가 만료를 실행하기 전에는 기한이 지난 확보가 재고를 차지한다. 자동 회수 작업을 도입할 경우 처리 간격에 따른 재고 반환 지연과 잠금 대기 시간을 측정할 필요가 있다. 또한 성능 비교는 한 번씩 실행했다. 다음 실험에서는 조회 순서를 번갈아 반복하고 중앙값을 비교하겠다. 실행 계획의 특정 노드 이름은 관찰 항목으로 남기고, 동일한 결과 집합과 정렬 비용 변화를 별도의 판정 기준으로 정하는 것이 적절하다.
+
+\appendix
+\section{저장소와 시연 동영상}
+\begin{itemize}
+\item GitHub 저장소: \url{https://github.com/river040118/dropsale-db-project}
+\item 시연 동영상: \url{https://youtu.be/H9UD6mzz0Lo}
+\item 네 시연 장면의 화면 캡처: \id{evidence/screenshots/}
+\item 재현 절차는 \id{README.md}, 통합 실험은 \id{tools/integration.py}, 원본 실행 계획은 \id{evidence/test.txt}에 수록했다.
+\end{itemize}
+\end{document}
